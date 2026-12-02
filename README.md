@@ -33,6 +33,33 @@ source** (its XML in canonical form, selectable) and **Elements** (a list
 of the elements; tap one to edit its attributes and text, saved as one
 edit). Back returns to the drawing.
 
+## Demo
+
+While the app is on screen and online it merges every two seconds, so it
+follows the same `xtxp-logo` that the CLI muppets and the browser page at
+https://xtxp-worker.campey.workers.dev/d/xtxp-logo/ edit. In the background
+WorkManager takes over.
+
+1. **Get the APK.** Open the latest green CI run of the branch, download the
+   `xtxp-debug-apk` artifact, and unzip it to get `app-debug.apk`.
+2. **Install it.** On a phone: enable USB debugging, then
+   `adb install -r app-debug.apk` (or copy the APK to the phone and open it,
+   allowing installs from that app). On a Mac, the Android Studio emulator
+   (any arm64 image, API 26+) takes the same `adb install`, or a drag of the
+   APK onto its window.
+3. **Show it.** To put a real phone on the shared screen, mirror it with
+   [scrcpy](https://github.com/Genymobile/scrcpy) (`brew install scrcpy`, then
+   `scrcpy`).
+4. **Script.** Open the worker page in a browser next to the phone. Drag a
+   part of the logo on the phone: it moves in the browser within a couple of
+   seconds. Edit from the browser or the CLI: the phone follows. Tap `‹` to go
+   offline, drag a few things (they're listed under the bar as pending, and
+   the browser doesn't move), then tap `+`: the queue merges and the browser
+   catches up.
+
+The first open downloads the whole document history, which can take a few
+seconds on a long-lived `xtxp-logo`; open the app once before going live.
+
 ## Layout
 
 | Path | What it is |
@@ -63,9 +90,9 @@ remote `http://10.0.2.2:8787/xtxp-logo@main` from the emulator.
 
 ## Not yet
 
-- **Live updates while the app is open.** Online, the app merges after every
-  change and every 15 minutes (WorkManager's shortest period), not over an
-  open WebSocket.
+- **A held-open connection.** While on screen the app polls, merging every
+  two seconds over a fresh WebSocket; in the background it merges after every
+  change and every 15 minutes (WorkManager's shortest period).
 - **One-way trust.** Every remote is trusted both ways; the arrows in the
   spec's diagram aren't settable yet.
 - **Admission.** y-sweet and the worker accept every connection, so a merge

@@ -181,6 +181,7 @@ impl Session {
         now_ms: i64,
     ) -> Result<bool, XtxpError> {
         let before = self.doc.snapshot_hash();
+        let before_sv = self.doc.state_vector();
         self.doc.apply(update).map_err(store)?;
         let n = merged.min(self.meta.pending.len());
         self.meta.pending.drain(..n);
@@ -188,8 +189,18 @@ impl Session {
             r.last_sync_ms = Some(now_ms);
             r.last_error = None;
         }
-        self.save()?;
-        Ok(before != self.doc.snapshot_hash())
+        // While the app is open it merges every few seconds, and most merges
+        // bring nothing: then only the meta changes, so don't rewrite the
+        // whole state (a long history makes that file large).
+        // (A deletion alone leaves the state vector as it was, so the content
+        // hash is checked as well.)
+        let changed = before != self.doc.snapshot_hash();
+        if changed || self.doc.state_vector() != before_sv {
+            self.save()?;
+        } else {
+            self.save_meta()?;
+        }
+        Ok(changed)
     }
 
     /// Starts an empty, never-synced session from `seed`, for a first run
@@ -246,6 +257,11 @@ impl Session {
     /// leaves half a document.
     fn save(&mut self) -> Result<(), XtxpError> {
         write_atomic(&self.dir.join(STATE), &self.full_state())?;
+        self.save_meta()
+    }
+
+    /// Writes only the meta: remotes, pending changes and the pause.
+    fn save_meta(&mut self) -> Result<(), XtxpError> {
         let meta = serde_json::to_vec_pretty(&self.meta).map_err(store)?;
         write_atomic(&self.dir.join(META), &meta)?;
         self.revision += 1;

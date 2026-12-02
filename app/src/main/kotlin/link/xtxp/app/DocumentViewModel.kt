@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import link.xtxp.core.DocState
 import link.xtxp.core.reason
@@ -47,6 +48,19 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             doc.refresh()
             if (!state.value.offline) schedule.online()
+        }
+    }
+
+    /**
+     * While the app is on screen and online, merge every [LIVE_PERIOD_MS]
+     * so edits from other muppets (the CLI, browsers) show up within
+     * seconds, and the phone's drags reach them as fast. The screen runs
+     * this only while it's started; WorkManager covers the background.
+     */
+    suspend fun followLive() {
+        while (true) {
+            if (!state.value.offline) doc.syncLive()
+            delay(LIVE_PERIOD_MS)
         }
     }
 
@@ -87,5 +101,9 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeRemote(address: String) = viewModelScope.launch {
         doc.removeRemote(address).onFailure { _messages.emit(it.reason) }
+    }
+
+    companion object {
+        const val LIVE_PERIOD_MS = 2_000L
     }
 }
