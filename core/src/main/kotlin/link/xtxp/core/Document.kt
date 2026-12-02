@@ -85,6 +85,22 @@ class Document(dir: String, private val io: CoroutineDispatcher = Dispatchers.IO
     /** Blocking network work: WorkManager calls this, not the UI. */
     suspend fun sync(force: Boolean): Result<SyncReport> = act { muppet.sync(force) }
 
+    /**
+     * One merge of the live loop that runs while the app is on screen. It
+     * redraws only when the merge brought something or a remote's error
+     * changed, so a quiet document costs one round trip and no rendering.
+     */
+    suspend fun syncLive(): Result<SyncReport> = withContext(io) {
+        val report = try {
+            muppet.sync(false)
+        } catch (e: XtxpException) {
+            return@withContext Result.failure(e)
+        }
+        val hadErrors = _state.value.remotes.any { it.lastError != null }
+        if (report.received || report.errors.isNotEmpty() || hadErrors) _state.value = read()
+        Result.success(report)
+    }
+
     fun canonical(): String = muppet.canonical()
 }
 
