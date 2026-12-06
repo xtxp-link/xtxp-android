@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import link.xtxp.core.DocState
+import link.xtxp.core.key
 import link.xtxp.core.reason
 import uniffi.xtxp_mobile.Attr
 import uniffi.xtxp_mobile.Row
@@ -38,7 +39,7 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
     val selected: StateFlow<String?> = _selected.asStateFlow()
 
     fun select(key: String?) {
-        _selected.value = key
+        _selected.value = key?.ifEmpty { null }
     }
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -106,6 +107,18 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
     /** A drag on the drawing, in the element's parent's user units. */
     fun translate(key: String, dx: Double, dy: Double) = viewModelScope.launch {
         doc.translate(key, dx, dy)
+            .onSuccess { if (!state.value.offline) schedule.soon() }
+            .onFailure { _messages.emit(it.reason) }
+    }
+
+    /** A scale or rotate on the drawing: the element's whole new `transform`. */
+    fun setTransform(key: String, transform: String) = viewModelScope.launch {
+        val row = state.value.rows.firstOrNull { it.key == key }
+            ?: return@launch _messages.emit("That element is gone")
+        val name = row.attrs.firstOrNull { it.display == "transform" }?.name ?: "transform"
+        val (set, remove) = if (transform.isBlank()) emptyList<Attr>() to listOf(name)
+            else listOf(Attr(name, "transform", transform)) to emptyList()
+        doc.editElement(row, set, remove, null)
             .onSuccess { if (!state.value.offline) schedule.soon() }
             .onFailure { _messages.emit(it.reason) }
     }

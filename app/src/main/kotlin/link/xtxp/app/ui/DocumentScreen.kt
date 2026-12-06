@@ -94,6 +94,7 @@ fun DocumentScreen(vm: DocumentViewModel = viewModel()) {
                         selected = selected,
                         onSelect = { vm.select(it) },
                         onMoved = { key, dx, dy -> vm.translate(key, dx, dy) },
+                        onTransformed = { key, t -> vm.setTransform(key, t) },
                         onError = { vm.say(it) },
                         modifier = Modifier.fillMaxSize(),
                     )

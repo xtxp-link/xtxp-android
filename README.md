@@ -25,7 +25,11 @@ Under the bar, the drawing fills the screen. It is rendered by the system WebVie
 SVG, such as the logo's custom properties, renders as in a browser). Touch an
 element to select it, and drag to move it: the drag is previewed in place and
 committed when the finger lifts, as a `translate(dx dy)` at the front of the
-element's `transform`, in its parent's user units. Orbit also writes the
+element's `transform`, in its parent's user units. A selected element shows
+a box with a scale handle on each corner (scales evenly, about the opposite
+corner) and a rotate handle above it (about the box's centre, snapping to
+15° steps); each commits the element's whole `transform`, written as
+`translate() rotate() scale()`. Tap an empty spot to clear the selection. Orbit also writes the
 transforms of the logo's three moving parts, so on those the last writer wins.
 
 The ⋮ button in the top right opens other views of the document: **View

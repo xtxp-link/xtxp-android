@@ -26,7 +26,9 @@ private const val TAG = "XtxpDrawing"
  * The document rendered as SVG, by the system WebView, which draws
  * everything a browser would (the logo's CSS variables included). Touch an
  * element to select it; drag it to move it, which the app commits as a
- * `translate` on its `transform` when the finger lifts.
+ * `translate` on its `transform` when the finger lifts. A selected element
+ * shows a box with a scale handle on each corner and a rotate handle above
+ * it; those commit the element's whole `transform`.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -35,11 +37,13 @@ fun Drawing(
     selected: String?,
     onSelect: (key: String) -> Unit,
     onMoved: (key: String, dx: Double, dy: Double) -> Unit,
+    onTransformed: (key: String, transform: String) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val select by rememberUpdatedState(onSelect)
     val moved by rememberUpdatedState(onMoved)
+    val transformed by rememberUpdatedState(onTransformed)
     val error by rememberUpdatedState(onError)
     var ready by remember { mutableStateOf(false) }
     AndroidView(
@@ -75,6 +79,11 @@ fun Drawing(
                         }
 
                         @JavascriptInterface
+                        fun transformed(key: String, transform: String) {
+                            main.post { transformed(key, transform) }
+                        }
+
+                        @JavascriptInterface
                         fun error(message: String) {
                             main.post { error(message) }
                         }
@@ -90,7 +99,7 @@ fun Drawing(
                 // The first drawing goes into the page itself; later ones
                 // through show(), so a drag never reloads the page.
                 val page = context.assets.open("drawing.html").bufferedReader().use { it.readText() }
-                    .replace("<div id=\"c\"></div>", "<div id=\"c\">$svg</div>")
+                    .replace("<div id=\"d\"></div>", "<div id=\"d\">$svg</div>")
                 loadDataWithBaseURL("https://xtxp.invalid/", page, "text/html", "utf-8", null)
             }
         },
