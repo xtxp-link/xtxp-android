@@ -1,0 +1,261 @@
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  /* Pinned to the WebView's edges, not sized in vh: a WebView whose layout
+     height is wrap_content reports its content height as the viewport, and
+     100vh of nothing is nothing. */
+  #c { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #d { position: absolute; inset: 8px; }
+  #d > svg { width: 100%; height: 100%; display: block; }
+  /* The selection's box and handles, over the drawing, in screen pixels. */
+  #o { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  #o .box { fill: none; stroke: #ff2bd6; stroke-width: 1.5; stroke-dasharray: 5 3; }
+  #o .stem { stroke: #ff2bd6; stroke-width: 1.5; }
+  #o .h { fill: #fff; stroke: #ff2bd6; stroke-width: 2; }
+  #o .rot { fill: #ff2bd6; stroke: #fff; stroke-width: 2; }
+  #o .hit { fill: transparent; pointer-events: all; }
+  .xtxp-sel { filter: drop-shadow(0 0 1px #ff2bd6) drop-shadow(0 0 2px #ff2bd6); }
+</style>
+</head>
+<body>
+<div id="c"><div id="d"></div><svg id="o" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<script>
+  // The drawing as the muppet renders it. Every element carries
+  // data-xtxp-node="client:clock", so a touch finds its node. A drag (a
+  // move, or a selection handle) streams the element's transform to the app
+  // as it goes, and marks the last one done when the finger lifts.
+  const c = document.getElementById('c');
+  const d = document.getElementById('d');
+  const o = document.getElementById('o');
+  const NS = 'http://www.w3.org/2000/svg';
+  let selected = '';
+  let drag = null;
+  let queued = null;
+
+  function show(svg, sel) {
+    if (drag) { queued = [svg, sel]; return; }
+    try {
+      d.innerHTML = svg;
+      selected = sel;
+      mark();
+    } catch (e) {
+      Xtxp.error('Couldn\'t draw the document: ' + e);
+    }
+  }
+
+  function selectedElement() {
+    if (!selected) return null;
+    const e = d.querySelector('[data-xtxp-node="' + selected + '"]');
+    return e && e.tagName.toLowerCase() !== 'svg' && e.getBBox ? e : null;
+  }
+
+  function mark() {
+    d.querySelectorAll('.xtxp-sel').forEach(e => e.classList.remove('xtxp-sel'));
+    const e = selectedElement();
+    if (e) e.classList.add('xtxp-sel');
+    handles();
+  }
+
+  // The element's own transform attribute as one matrix (read without
+  // consolidate(), which would rewrite the attribute).
+  function own(e) {
+    let m = new DOMMatrix();
+    const l = e.transform && e.transform.baseVal;
+    for (let i = 0; l && i < l.numberOfItems; i++) {
+      const t = l.getItem(i).matrix;
+      m = m.multiply(new DOMMatrix([t.a, t.b, t.c, t.d, t.e, t.f]));
+    }
+    return m;
+  }
+
+  // A screen point in the user units of the element's parent, where a
+  // leading translate on the element applies.
+  function local(e, x, y) {
+    const m = e.parentNode.getScreenCTM();
+    return new DOMPoint(x, y).matrixTransform(m.inverse());
+  }
+
+  function bboxCorners(e) {
+    let b;
+    try { b = e.getBBox(); } catch (_) { return null; }
+    return [new DOMPoint(b.x, b.y), new DOMPoint(b.x + b.width, b.y),
+            new DOMPoint(b.x + b.width, b.y + b.height), new DOMPoint(b.x, b.y + b.height)];
+  }
+
+  function node(tag, attrs) {
+    const n = document.createElementNS(NS, tag);
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    o.appendChild(n);
+    return n;
+  }
+
+  // The selection box: its bounding box as drawn (rotated with it), a
+  // scale handle on each corner and a rotate handle above the top edge.
+  function handles() {
+    o.replaceChildren();
+    const e = selectedElement();
+    const corners = e && bboxCorners(e);
+    const ctm = e && e.getScreenCTM();
+    if (!corners || !ctm) return;
+    const r = o.getBoundingClientRect();
+    const b = corners.map(q => { const s = q.matrixTransform(ctm); return { x: s.x - r.left, y: s.y - r.top }; });
+    const mid = { x: (b[0].x + b[2].x) / 2, y: (b[0].y + b[2].y) / 2 };
+    // The box stands a little off the element, and is never so small that
+    // the handles cover it: there's always room to grab the element itself.
+    const half = (q, fx, fy) => {
+      let x = (q.x - b[0].x) / 2, y = (q.y - b[0].y) / 2;
+      const l = Math.hypot(x, y);
+      if (l < 0.5) { x = fx; y = fy; } else { x /= l; y /= l; }
+      const want = Math.max(l + 10, 32);
+      return { x: x * want, y: y * want };
+    };
+    const ax = half(b[1], 1, 0), ay = half(b[3], 0, 1);
+    const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) =>
+      ({ x: mid.x + i * ax.x + j * ay.x, y: mid.y + i * ax.y + j * ay.y }));
+    const top = { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 };
+    let ux = top.x - mid.x, uy = top.y - mid.y;
+    const len = Math.hypot(ux, uy);
+    if (len < 0.5) { ux = 0; uy = -1; } else { ux /= len; uy /= len; }
+    const rot = { x: top.x + ux * 36, y: top.y + uy * 36 };
+    node('polygon', { class: 'box', points: p.map(q => q.x + ',' + q.y).join(' ') });
+    node('line', { class: 'stem', x1: top.x, y1: top.y, x2: rot.x, y2: rot.y });
+    p.forEach((q, i) => {
+      node('circle', { class: 'h', cx: q.x, cy: q.y, r: 9 });
+      node('circle', { class: 'hit', cx: q.x, cy: q.y, r: 24, 'data-h': 'scale', 'data-i': i });
+    });
+    node('circle', { class: 'rot', cx: rot.x, cy: rot.y, r: 10 });
+    node('circle', { class: 'hit', cx: rot.x, cy: rot.y, r: 24, 'data-h': 'rotate' });
+  }
+
+  // A matrix as a transform a person can read: translate, rotate, scale,
+  // leaving out what does nothing; matrix() only if it's skewed.
+  function fmt(m) {
+    const n = v => { const r = Math.round(v * 1000) / 1000; return Object.is(r, -0) ? '0' : String(r); };
+    const sx = Math.hypot(m.a, m.b);
+    if (sx < 1e-9 || Math.abs(m.a * m.c + m.b * m.d) > 1e-6 * sx * sx) {
+      return 'matrix(' + [m.a, m.b, m.c, m.d, m.e, m.f].map(n).join(' ') + ')';
+    }
+    const sy = (m.a * m.d - m.b * m.c) / sx;
+    const deg = Math.atan2(m.b, m.a) * 180 / Math.PI;
+    const out = [];
+    if (n(m.e) !== '0' || n(m.f) !== '0') out.push('translate(' + n(m.e) + ' ' + n(m.f) + ')');
+    if (n(deg) !== '0') out.push('rotate(' + n(deg) + ')');
+    if (n(sx) !== '1' || n(sy) !== '1') out.push('scale(' + n(sx) + (n(sx) === n(sy) ? '' : ' ' + n(sy)) + ')');
+    return out.join(' ');
+  }
+
+  // The innermost marked element under the finger, never the root <svg>.
+  function hit(t) {
+    for (let e = t; e && e !== c; e = e.parentNode) {
+      if (e.tagName && e.tagName.toLowerCase() === 'svg') return null;
+      if (e.getAttribute && e.getAttribute('data-xtxp-node')) return e;
+    }
+    return null;
+  }
+
+  c.addEventListener('pointerdown', ev => {
+    const h = ev.target.getAttribute && ev.target.getAttribute('data-h');
+    const sel = selectedElement();
+    if (h && sel) {
+      // A handle of the selection: scale about the opposite corner, or
+      // rotate about the box's centre, both in the parent's user units.
+      const T0 = own(sel);
+      const start = local(sel, ev.clientX, ev.clientY);
+      const corners = bboxCorners(sel);
+      drag = { mode: h, e: sel, T0, start, orig: sel.getAttribute('transform') || '', next: null };
+      if (h === 'scale') {
+        drag.anchor = corners[(+ev.target.getAttribute('data-i') + 2) % 4];
+        drag.anchorP = drag.anchor.matrixTransform(T0);
+        drag.d0 = Math.hypot(start.x - drag.anchorP.x, start.y - drag.anchorP.y) || 1;
+      } else {
+        const mid = new DOMPoint((corners[0].x + corners[2].x) / 2, (corners[0].y + corners[2].y) / 2);
+        drag.centre = mid.matrixTransform(T0);
+        drag.a0 = Math.atan2(start.y - drag.centre.y, start.x - drag.centre.x);
+      }
+      c.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+      return;
+    }
+    const e = hit(ev.target);
+    if (!e) {
+      // A tap on nothing clears the selection.
+      if (selected) { selected = ''; mark(); Xtxp.select(''); }
+      return;
+    }
+    selected = e.getAttribute('data-xtxp-node');
+    mark();
+    Xtxp.select(selected);
+    drag = { mode: 'move', e, T0: own(e), start: local(e, ev.clientX, ev.clientY), orig: e.getAttribute('transform') || '', next: null };
+    c.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+  });
+
+  c.addEventListener('pointermove', ev => {
+    if (!drag) return;
+    const p = local(drag.e, ev.clientX, ev.clientY);
+    if (drag.mode === 'move') {
+      drag.next = new DOMMatrix().translate(p.x - drag.start.x, p.y - drag.start.y).multiply(drag.T0);
+      drag.e.setAttribute('transform', fmt(drag.next));
+    } else if (drag.mode === 'scale') {
+      const s = Math.max(0.05, Math.hypot(p.x - drag.anchorP.x, p.y - drag.anchorP.y) / drag.d0);
+      const a = drag.anchor;
+      drag.next = drag.T0.multiply(new DOMMatrix().translate(a.x, a.y).scale(s).translate(-a.x, -a.y));
+      drag.e.setAttribute('transform', fmt(drag.next));
+    } else {
+      let deg = (Math.atan2(p.y - drag.centre.y, p.x - drag.centre.x) - drag.a0) * 180 / Math.PI;
+      // Snap to 15° steps when close to one.
+      const snap = Math.round(deg / 15) * 15;
+      if (Math.abs(deg - snap) < 4) deg = snap;
+      const q = drag.centre;
+      drag.next = new DOMMatrix().translate(q.x, q.y).rotate(deg).translate(-q.x, -q.y).multiply(drag.T0);
+      drag.e.setAttribute('transform', fmt(drag.next));
+    }
+    handles();
+    stream();
+  });
+
+  // While the finger is down, the transform goes to the app every
+  // STREAM_MS, so other muppets see the drag as it happens.
+  const STREAM_MS = 66;
+  function stream() {
+    if (!drag || !drag.next) return;
+    const t = fmt(drag.next);
+    const now = performance.now();
+    if (t === drag.sent) return;
+    if (drag.sentAt && now - drag.sentAt < STREAM_MS) {
+      if (!drag.timer) drag.timer = setTimeout(() => { if (drag) { drag.timer = null; stream(); } }, STREAM_MS - (now - drag.sentAt));
+      return;
+    }
+    drag.sent = t;
+    drag.sentAt = now;
+    Xtxp.transformed(drag.e.getAttribute('data-xtxp-node'), t, false);
+  }
+
+  function end() {
+    if (!drag) return;
+    const dr = drag;
+    drag = null;
+    if (dr.timer) clearTimeout(dr.timer);
+    const restore = () => dr.orig ? dr.e.setAttribute('transform', dr.orig) : dr.e.removeAttribute('transform');
+    if (dr.next && (dr.sent || fmt(dr.next) !== fmt(dr.T0))) {
+      // The last step, marked done: the app saves it and it wins.
+      Xtxp.transformed(dr.e.getAttribute('data-xtxp-node'), fmt(dr.next), true);
+    } else {
+      restore();
+    }
+    handles();
+    if (queued) { const [svg, sel] = queued; queued = null; show(svg, sel); }
+  }
+  c.addEventListener('pointerup', end);
+  c.addEventListener('pointercancel', end);
+  window.addEventListener('resize', handles);
+  window.addEventListener('error', e => Xtxp.error('Drawing: ' + e.message));
+  // The app writes the first drawing into the page itself, so it shows
+  // even before the app can call show().
+  Xtxp.ready();
+</script>
+</body>
+</html>
