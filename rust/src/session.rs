@@ -59,7 +59,14 @@ pub struct Session {
     pub meta: Meta,
     /// Bumped on every change the UI should redraw for.
     pub revision: u64,
+    /// When the state file was last written, and whether the document has
+    /// changed since: live edits during a drag write it at most once a second.
+    state_written: Option<std::time::Instant>,
+    state_dirty: bool,
 }
+
+/// How often a drag in progress writes the whole state to disk.
+const LIVE_STATE_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 const STATE: &str = "state.ydoc";
 const META: &str = "meta.json";
@@ -86,6 +93,8 @@ impl Session {
             doc,
             meta,
             revision: 0,
+            state_written: None,
+            state_dirty: false,
         })
     }
 
@@ -164,6 +173,47 @@ impl Session {
             at_ms: now_ms,
         });
         self.save()
+    }
+
+    /// One attribute set (or removed, if `value` is empty) while a drag is
+    /// still going, many times a second, so the change streams as it's made.
+    /// Repeats of the same change within a few seconds stay one pending
+    /// change, and the state is written at most once a second until `done`.
+    pub fn live_set(
+        &mut self,
+        node: NodeId,
+        name: &str,
+        value: &str,
+        done: bool,
+        now_ms: i64,
+    ) -> Result<(), XtxpError> {
+        let tree = self.doc.tree_with_ids();
+        let set = [(name.to_string(), value.to_string())];
+        let remove = [name.to_string()];
+        let (set, remove): (&[(String, String)], &[String]) =
+            if value.is_empty() { (&[], &remove) } else { (&set, &[]) };
+        let (ops, summary) = tree::edit_ops(&tree, node, set, remove, None)?;
+        if !ops.is_empty() {
+            self.doc.edit(&ops).map_err(invalid)?;
+            self.state_dirty = true;
+            match self.meta.pending.last_mut() {
+                Some(last) if last.summary == summary && now_ms - last.at_ms < 3_000 => {
+                    last.at_ms = now_ms
+                }
+                _ => self.meta.pending.push(Change {
+                    summary,
+                    at_ms: now_ms,
+                }),
+            }
+        }
+        let due = self
+            .state_written
+            .map_or(true, |t| t.elapsed() >= LIVE_STATE_EVERY);
+        if self.state_dirty && (done || due) {
+            self.save()
+        } else {
+            self.save_meta()
+        }
     }
 
     /// The drawing, with each element marked so a touch finds its node.
@@ -257,6 +307,8 @@ impl Session {
     /// leaves half a document.
     fn save(&mut self) -> Result<(), XtxpError> {
         write_atomic(&self.dir.join(STATE), &self.full_state())?;
+        self.state_written = Some(std::time::Instant::now());
+        self.state_dirty = false;
         self.save_meta()
     }
 

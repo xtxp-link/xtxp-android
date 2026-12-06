@@ -149,6 +149,22 @@ impl Muppet {
             .translate(node(client, clock), dx, dy, now_ms())
     }
 
+    /// Sets one attribute (removes it, if `value` is empty) while a drag
+    /// is in progress, so it streams as it's made; `done` on the last one.
+    pub fn live_set(
+        &self,
+        client: u64,
+        clock: u32,
+        name: String,
+        value: String,
+        done: bool,
+    ) -> Result<(), XtxpError> {
+        self.session
+            .lock()
+            .unwrap()
+            .live_set(node(client, clock), &name, &value, done, now_ms())
+    }
+
     /// Saves the element editor: sets the `set` attributes (by name as in
     /// [`Attr::name`], or typed as `fill` or `inkscape:label`), removes the
     /// `remove` ones, and replaces the text if `text` is given.

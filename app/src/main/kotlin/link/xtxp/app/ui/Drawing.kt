@@ -37,7 +37,7 @@ fun Drawing(
     selected: String?,
     onSelect: (key: String) -> Unit,
     onMoved: (key: String, dx: Double, dy: Double) -> Unit,
-    onTransformed: (key: String, transform: String) -> Unit,
+    onTransformed: (key: String, transform: String, done: Boolean) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -79,8 +79,8 @@ fun Drawing(
                         }
 
                         @JavascriptInterface
-                        fun transformed(key: String, transform: String) {
-                            main.post { transformed(key, transform) }
+                        fun transformed(key: String, transform: String, done: Boolean) {
+                            main.post { transformed(key, transform, done) }
                         }
 
                         @JavascriptInterface

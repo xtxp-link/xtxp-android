@@ -149,3 +149,37 @@ fn following_while_paused_returns_at_once() {
     r.unwrap();
     assert_eq!(listener.tick.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn a_drag_streams_while_it_goes_and_stays_one_pending_change() {
+    let host = Host::new();
+    let (_da, a) = phone();
+    let (_db, b) = phone();
+    sync(&a, &host);
+    sync(&b, &host);
+    let sun = a.rows().into_iter().find(|r| r.label == "#sun").unwrap();
+    let a2 = a.clone();
+    let seen_mid_drag = Mutex::new(false);
+    let listener = Script {
+        tick: AtomicUsize::new(0),
+        ticks: 80,
+        changed: AtomicUsize::new(0),
+        script: |t| {
+            if (2..=20).contains(&t) && t % 2 == 0 {
+                let v = format!("translate({t} 0)");
+                a2.live_set(sun.client, sun.clock, "transform".into(), v, t == 20).unwrap();
+            }
+            // Mid-drag, another phone already has an in-between position.
+            if t == 12 {
+                sync(&b, &host);
+                *seen_mid_drag.lock().unwrap() = b.canonical().contains("translate(");
+            }
+        },
+    };
+    a.set_paused(false).unwrap();
+    a.follow_with(&listener, &mut |_a: &Address| Ok(host.link())).unwrap();
+    assert!(*seen_mid_drag.lock().unwrap());
+    assert!(a.canonical().contains("translate(20 0)"));
+    assert_eq!(a.canonical(), host.canonical());
+    assert!(a.pending().is_empty(), "{:?}", a.pending());
+}

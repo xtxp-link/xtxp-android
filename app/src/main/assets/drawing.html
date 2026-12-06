@@ -24,8 +24,9 @@
 <div id="c"><div id="d"></div><svg id="o" xmlns="http://www.w3.org/2000/svg"></svg></div>
 <script>
   // The drawing as the muppet renders it. Every element carries
-  // data-xtxp-node="client:clock", so a touch finds its node; a drag
-  // previews a translate here and hands it to the app when the finger lifts.
+  // data-xtxp-node="client:clock", so a touch finds its node. A drag (a
+  // move, or a selection handle) streams the element's transform to the app
+  // as it goes, and marks the last one done when the finger lifts.
   const c = document.getElementById('c');
   const d = document.getElementById('d');
   const o = document.getElementById('o');
@@ -187,7 +188,7 @@
     selected = e.getAttribute('data-xtxp-node');
     mark();
     Xtxp.select(selected);
-    drag = { mode: 'move', e, start: local(e, ev.clientX, ev.clientY), orig: e.getAttribute('transform') || '', dx: 0, dy: 0 };
+    drag = { mode: 'move', e, T0: own(e), start: local(e, ev.clientX, ev.clientY), orig: e.getAttribute('transform') || '', next: null };
     c.setPointerCapture(ev.pointerId);
     ev.preventDefault();
   });
@@ -196,9 +197,8 @@
     if (!drag) return;
     const p = local(drag.e, ev.clientX, ev.clientY);
     if (drag.mode === 'move') {
-      drag.dx = p.x - drag.start.x;
-      drag.dy = p.y - drag.start.y;
-      drag.e.setAttribute('transform', ('translate(' + drag.dx + ' ' + drag.dy + ') ' + drag.orig).trim());
+      drag.next = new DOMMatrix().translate(p.x - drag.start.x, p.y - drag.start.y).multiply(drag.T0);
+      drag.e.setAttribute('transform', fmt(drag.next));
     } else if (drag.mode === 'scale') {
       const s = Math.max(0.05, Math.hypot(p.x - drag.anchorP.x, p.y - drag.anchorP.y) / drag.d0);
       const a = drag.anchor;
@@ -214,18 +214,35 @@
       drag.e.setAttribute('transform', fmt(drag.next));
     }
     handles();
+    stream();
   });
+
+  // While the finger is down, the transform goes to the app every
+  // STREAM_MS, so other muppets see the drag as it happens.
+  const STREAM_MS = 66;
+  function stream() {
+    if (!drag || !drag.next) return;
+    const t = fmt(drag.next);
+    const now = performance.now();
+    if (t === drag.sent) return;
+    if (drag.sentAt && now - drag.sentAt < STREAM_MS) {
+      if (!drag.timer) drag.timer = setTimeout(() => { if (drag) { drag.timer = null; stream(); } }, STREAM_MS - (now - drag.sentAt));
+      return;
+    }
+    drag.sent = t;
+    drag.sentAt = now;
+    Xtxp.transformed(drag.e.getAttribute('data-xtxp-node'), t, false);
+  }
 
   function end() {
     if (!drag) return;
     const dr = drag;
     drag = null;
+    if (dr.timer) clearTimeout(dr.timer);
     const restore = () => dr.orig ? dr.e.setAttribute('transform', dr.orig) : dr.e.removeAttribute('transform');
-    if (dr.mode === 'move') {
-      if (Math.abs(dr.dx) + Math.abs(dr.dy) > 0.05) Xtxp.moved(dr.e.getAttribute('data-xtxp-node'), dr.dx, dr.dy);
-      else restore();
-    } else if (dr.next && fmt(dr.next) !== fmt(dr.T0)) {
-      Xtxp.transformed(dr.e.getAttribute('data-xtxp-node'), fmt(dr.next));
+    if (dr.next && (dr.sent || fmt(dr.next) !== fmt(dr.T0))) {
+      // The last step, marked done: the app saves it and it wins.
+      Xtxp.transformed(dr.e.getAttribute('data-xtxp-node'), fmt(dr.next), true);
     } else {
       restore();
     }

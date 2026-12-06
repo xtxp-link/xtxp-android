@@ -12,8 +12,8 @@ use std::time::Duration;
 use xtxp_wire::{Event, Input, Output, Peer};
 
 /// How long a quiet socket waits before looking for local edits and asking
-/// the app whether to go on.
-pub const TICK: Duration = Duration::from_millis(100);
+/// the app whether to go on: short, so a drag streams at its own pace.
+pub const TICK: Duration = Duration::from_millis(20);
 
 /// What the app is told while following, and how it says stop.
 #[uniffi::export(with_foreign)]

@@ -23,13 +23,15 @@ without `@session`, which means `@main`.
 
 Under the bar, the drawing fills the screen. It is rendered by the system WebView (so CSS in the
 SVG, such as the logo's custom properties, renders as in a browser). Touch an
-element to select it, and drag to move it: the drag is previewed in place and
-committed when the finger lifts, as a `translate(dx dy)` at the front of the
-element's `transform`, in its parent's user units. A selected element shows
+element to select it, and drag to move it. While the finger is down the
+element's new `transform` streams out about 15 times a second, so the
+browser and other muppets follow the drag as it happens; the step where the
+finger lifts is saved as the last word. A selected element shows
 a box with a scale handle on each corner (scales evenly, about the opposite
 corner) and a rotate handle above it (about the box's centre, snapping to
-15° steps); each commits the element's whole `transform`, written as
-`translate() rotate() scale()`. Tap an empty spot to clear the selection. Orbit also writes the
+15° steps). Every drag writes the element's whole `transform` as
+`translate() rotate() scale()`, and streams the same way. One drag is one
+pending change. Tap an empty spot to clear the selection. Orbit also writes the
 transforms of the logo's three moving parts, so on those the last writer wins.
 
 The ⋮ button in the top right opens other views of the document: **View
@@ -55,7 +57,8 @@ WorkManager takes over.
    [scrcpy](https://github.com/Genymobile/scrcpy) (`brew install scrcpy`, then
    `scrcpy`).
 4. **Script.** Open the worker page in a browser next to the phone. Drag a
-   part of the logo on the phone: it moves in the browser as soon as you let go. Edit from the browser or the CLI: the phone follows. Tap `‹` to go
+   part of the logo on the phone, or turn it with its rotate handle: the
+   browser follows as you drag. Edit from the browser or the CLI: the phone follows. Tap `‹` to go
    offline, drag a few things (they're listed under the bar as pending, and
    the browser doesn't move), then tap `+`: the queue merges and the browser
    catches up.

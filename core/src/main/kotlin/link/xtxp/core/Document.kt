@@ -72,6 +72,16 @@ class Document(dir: String, private val io: CoroutineDispatcher = Dispatchers.IO
         muppet.translate(client, clock, dx, dy)
     }
 
+    /**
+     * One step of a drag on the drawing: the element's attribute [name] set
+     * to [value] (removed if empty), many times a second so it streams as it
+     * goes; [done] on the step where the finger lifts.
+     */
+    suspend fun liveSet(key: String, name: String, value: String, done: Boolean) = act {
+        val (client, clock) = parseKey(key) ?: throw XtxpException.Invalid("not a node: $key")
+        muppet.liveSet(client, clock, name, value, done)
+    }
+
     /** The element editor's Save: set and remove attributes, and replace the text. */
     suspend fun editElement(row: Row, set: List<Attr>, remove: List<String>, text: String?) =
         act { muppet.editElement(row.client, row.clock, set, remove, text) }

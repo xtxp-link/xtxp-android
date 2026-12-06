@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import link.xtxp.core.DocState
@@ -111,16 +112,43 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { _messages.emit(it.reason) }
     }
 
-    /** A scale or rotate on the drawing: the element's whole new `transform`. */
-    fun setTransform(key: String, transform: String) = viewModelScope.launch {
-        val row = state.value.rows.firstOrNull { it.key == key }
-            ?: return@launch _messages.emit("That element is gone")
-        val name = row.attrs.firstOrNull { it.display == "transform" }?.name ?: "transform"
-        val (set, remove) = if (transform.isBlank()) emptyList<Attr>() to listOf(name)
-            else listOf(Attr(name, "transform", transform)) to emptyList()
-        doc.editElement(row, set, remove, null)
-            .onSuccess { if (!state.value.offline) schedule.soon() }
-            .onFailure { _messages.emit(it.reason) }
+    private class LiveStep(val key: String, val transform: String, val done: Boolean)
+    private val live = Channel<LiveStep>(Channel.UNLIMITED)
+
+    init {
+        // A drag's steps apply one at a time, in order. If the muppet falls
+        // behind, it skips to the newest step of the same element: only the
+        // last position matters, and the last step must win.
+        viewModelScope.launch {
+            for (first in live) {
+                var step = first
+                var done = step.done
+                while (true) {
+                    val next = live.tryReceive().getOrNull() ?: break
+                    if (next.key != step.key) {
+                        applyLive(step, done)
+                        done = false
+                    }
+                    step = next
+                    done = done || next.done
+                }
+                applyLive(step, done)
+            }
+        }
+    }
+
+    private suspend fun applyLive(step: LiveStep, done: Boolean) {
+        doc.liveSet(step.key, "transform", step.transform, done)
+            .onSuccess { if (done && !state.value.offline) schedule.soon() }
+            .onFailure { if (done) _messages.emit(it.reason) }
+    }
+
+    /**
+     * A move, scale or rotate on the drawing, while the finger is down and
+     * when it lifts ([done]): the element's whole new `transform`.
+     */
+    fun setTransform(key: String, transform: String, done: Boolean) {
+        live.trySend(LiveStep(key, transform, done))
     }
 
     fun addRemote(address: String) = viewModelScope.launch {
