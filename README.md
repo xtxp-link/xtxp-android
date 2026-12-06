@@ -35,8 +35,8 @@ edit). Back returns to the drawing.
 
 ## Demo
 
-While the app is on screen and online it merges every two seconds, so it
-follows the same `xtxp-logo` that the CLI muppets and the browser page at
+While the app is on screen and online it holds a WebSocket open to its first
+remote, so edits stream both ways as they're made. It follows the same `xtxp-logo` that the CLI muppets and the browser page at
 https://xtxp-worker.campey.workers.dev/d/xtxp-logo/ edit. In the background
 WorkManager takes over.
 
@@ -51,8 +51,7 @@ WorkManager takes over.
    [scrcpy](https://github.com/Genymobile/scrcpy) (`brew install scrcpy`, then
    `scrcpy`).
 4. **Script.** Open the worker page in a browser next to the phone. Drag a
-   part of the logo on the phone: it moves in the browser within a couple of
-   seconds. Edit from the browser or the CLI: the phone follows. Tap `‹` to go
+   part of the logo on the phone: it moves in the browser as soon as you let go. Edit from the browser or the CLI: the phone follows. Tap `‹` to go
    offline, drag a few things (they're listed under the bar as pending, and
    the browser doesn't move), then tap `+`: the queue merges and the browser
    catches up.
@@ -90,9 +89,10 @@ remote `http://10.0.2.2:8787/xtxp-logo@main` from the emulator.
 
 ## Not yet
 
-- **A held-open connection.** While on screen the app polls, merging every
-  two seconds over a fresh WebSocket; in the background it merges after every
-  change and every 15 minutes (WorkManager's shortest period).
+- **Streaming in the background, or from every remote.** On screen the app
+  streams with its first remote only; other remotes, and the app in the
+  background, merge after every change and every 15 minutes (WorkManager's
+  shortest period).
 - **One-way trust.** Every remote is trusted both ways; the arrows in the
   spec's diagram aren't settable yet.
 - **Admission.** y-sweet and the worker accept every connection, so a merge

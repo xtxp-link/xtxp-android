@@ -52,15 +52,30 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * While the app is on screen and online, merge every [LIVE_PERIOD_MS]
-     * so edits from other muppets (the CLI, browsers) show up within
-     * seconds, and the phone's drags reach them as fast. The screen runs
-     * this only while it's started; WorkManager covers the background.
+     * While the app is on screen and online, hold a connection open to the
+     * first remote, so edits from other muppets (the CLI, browsers) show as
+     * they're made and the phone's drags reach them as fast. A dropped
+     * connection reconnects with backoff. The screen runs this only while
+     * it's started; WorkManager covers the background.
      */
     suspend fun followLive() {
+        var backoff = 1_000L
         while (true) {
-            if (!state.value.offline) doc.syncLive()
-            delay(LIVE_PERIOD_MS)
+            if (state.value.offline) {
+                delay(500)
+                continue
+            }
+            val started = System.currentTimeMillis()
+            val result = doc.follow()
+            // Returns cleanly when paused; otherwise the connection dropped.
+            if (result.isSuccess) {
+                backoff = 1_000L
+                delay(500)
+                continue
+            }
+            if (System.currentTimeMillis() - started > 30_000) backoff = 1_000L
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(15_000L)
         }
     }
 
@@ -101,9 +116,5 @@ class DocumentViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeRemote(address: String) = viewModelScope.launch {
         doc.removeRemote(address).onFailure { _messages.emit(it.reason) }
-    }
-
-    companion object {
-        const val LIVE_PERIOD_MS = 2_000L
     }
 }

@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -45,6 +46,12 @@ fun Drawing(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
+                // AndroidView's default is wrap_content, and a WebView laid
+                // out that way sizes its page to its content: a blank drawing.
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 isVerticalScrollBarEnabled = false

@@ -5,9 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import uniffi.xtxp_mobile.Attr
 import uniffi.xtxp_mobile.Drop
+import uniffi.xtxp_mobile.FollowListener
 import uniffi.xtxp_mobile.Muppet
 import uniffi.xtxp_mobile.PendingChange
 import uniffi.xtxp_mobile.Remote
@@ -86,19 +88,26 @@ class Document(dir: String, private val io: CoroutineDispatcher = Dispatchers.IO
     suspend fun sync(force: Boolean): Result<SyncReport> = act { muppet.sync(force) }
 
     /**
-     * One merge of the live loop that runs while the app is on screen. It
-     * redraws only when the merge brought something or a remote's error
-     * changed, so a quiet document costs one round trip and no rendering.
+     * Follows the first remote live over one open WebSocket until this
+     * coroutine is cancelled, the session is paused, or the connection drops
+     * (a failure: call it again to reconnect). Remote edits redraw as they
+     * arrive; local edits go out as they're made.
      */
-    suspend fun syncLive(): Result<SyncReport> = withContext(io) {
-        val report = try {
-            muppet.sync(false)
-        } catch (e: XtxpException) {
-            return@withContext Result.failure(e)
+    suspend fun follow(): Result<Unit> = withContext(io) {
+        val job = coroutineContext[Job]
+        val listener = object : FollowListener {
+            override fun changed() {
+                _state.value = read()
+            }
+
+            override fun keepGoing(): Boolean = job?.isActive ?: true
         }
-        val hadErrors = _state.value.remotes.any { it.lastError != null }
-        if (report.received || report.errors.isNotEmpty() || hadErrors) _state.value = read()
-        Result.success(report)
+        try {
+            muppet.follow(listener)
+            Result.success(Unit)
+        } catch (e: XtxpException) {
+            Result.failure(e)
+        }
     }
 
     fun canonical(): String = muppet.canonical()
