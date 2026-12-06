@@ -5,9 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import uniffi.xtxp_mobile.Attr
 import uniffi.xtxp_mobile.Drop
+import uniffi.xtxp_mobile.FollowListener
 import uniffi.xtxp_mobile.Muppet
 import uniffi.xtxp_mobile.PendingChange
 import uniffi.xtxp_mobile.Remote
@@ -70,6 +72,16 @@ class Document(dir: String, private val io: CoroutineDispatcher = Dispatchers.IO
         muppet.translate(client, clock, dx, dy)
     }
 
+    /**
+     * One step of a drag on the drawing: the element's attribute [name] set
+     * to [value] (removed if empty), many times a second so it streams as it
+     * goes; [done] on the step where the finger lifts.
+     */
+    suspend fun liveSet(key: String, name: String, value: String, done: Boolean) = act {
+        val (client, clock) = parseKey(key) ?: throw XtxpException.Invalid("not a node: $key")
+        muppet.liveSet(client, clock, name, value, done)
+    }
+
     /** The element editor's Save: set and remove attributes, and replace the text. */
     suspend fun editElement(row: Row, set: List<Attr>, remove: List<String>, text: String?) =
         act { muppet.editElement(row.client, row.clock, set, remove, text) }
@@ -84,6 +96,29 @@ class Document(dir: String, private val io: CoroutineDispatcher = Dispatchers.IO
 
     /** Blocking network work: WorkManager calls this, not the UI. */
     suspend fun sync(force: Boolean): Result<SyncReport> = act { muppet.sync(force) }
+
+    /**
+     * Follows the first remote live over one open WebSocket until this
+     * coroutine is cancelled, the session is paused, or the connection drops
+     * (a failure: call it again to reconnect). Remote edits redraw as they
+     * arrive; local edits go out as they're made.
+     */
+    suspend fun follow(): Result<Unit> = withContext(io) {
+        val job = coroutineContext[Job]
+        val listener = object : FollowListener {
+            override fun changed() {
+                _state.value = read()
+            }
+
+            override fun keepGoing(): Boolean = job?.isActive ?: true
+        }
+        try {
+            muppet.follow(listener)
+            Result.success(Unit)
+        } catch (e: XtxpException) {
+            Result.failure(e)
+        }
+    }
 
     fun canonical(): String = muppet.canonical()
 }

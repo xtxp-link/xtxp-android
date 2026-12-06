@@ -400,3 +400,30 @@ fn the_element_editor_sets_removes_and_retexts_in_one_change() {
     sync(&b, &host, false);
     assert_eq!(a.canonical(), b.canonical());
 }
+
+#[test]
+fn a_quiet_merge_leaves_the_stored_state_alone_and_a_remote_edit_is_stored() {
+    let host = Rc::new(RefCell::new(FakeHost::new()));
+    let dir = tempfile::tempdir().unwrap();
+    let path: String = dir.path().to_string_lossy().into();
+    let state = dir.path().join("state.ydoc");
+    let a = Muppet::open(path.clone()).unwrap();
+    sync(&a, &host, false);
+    let stored = std::fs::metadata(&state).unwrap().modified().unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+
+    // The live loop's usual case: nothing new on either side.
+    let report = sync(&a, &host, false);
+    assert!(!report.received);
+    assert_eq!(std::fs::metadata(&state).unwrap().modified().unwrap(), stored);
+
+    // Another phone edits; the next merge brings it, and it's on disk.
+    let (_d2, b) = phone();
+    sync(&b, &host, false);
+    drag(&b, "#roof", "Sky", Drop::Into).unwrap();
+    sync(&b, &host, false);
+    assert!(sync(&a, &host, false).received);
+    let expected = a.canonical();
+    drop(a);
+    assert_eq!(Muppet::open(path).unwrap().canonical(), expected);
+}

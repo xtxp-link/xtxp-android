@@ -7,6 +7,7 @@
 //! schedule; this crate is the executor (decision 27).
 
 pub mod address;
+pub mod follow;
 pub mod session;
 pub mod sync;
 pub mod tree;
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 use xmesh::{NodeId, Xmesh};
 
+pub use follow::FollowListener;
 pub use tree::{Attr, Drop, Row};
 
 /// Opens a connection to a remote; tests pass an in-process host.
@@ -147,6 +149,22 @@ impl Muppet {
             .translate(node(client, clock), dx, dy, now_ms())
     }
 
+    /// Sets one attribute (removes it, if `value` is empty) while a drag
+    /// is in progress, so it streams as it's made; `done` on the last one.
+    pub fn live_set(
+        &self,
+        client: u64,
+        clock: u32,
+        name: String,
+        value: String,
+        done: bool,
+    ) -> Result<(), XtxpError> {
+        self.session
+            .lock()
+            .unwrap()
+            .live_set(node(client, clock), &name, &value, done, now_ms())
+    }
+
     /// Saves the element editor: sets the `set` attributes (by name as in
     /// [`Attr::name`], or typed as `fill` or `inkscape:label`), removes the
     /// `remove` ones, and replaces the text if `text` is given.
@@ -244,9 +262,49 @@ impl Muppet {
             sync::WsLink::connect(a).map(|l| Box::new(l) as Box<dyn sync::Link>)
         })
     }
+
+    /// Follows the first remote live over one open WebSocket: remote edits
+    /// are merged as they arrive (`changed` is called), local edits go out as
+    /// they're made. Blocks until `keep_going` says no, the session is
+    /// paused, or the connection drops (an error; call it again to
+    /// reconnect). While paused it returns at once.
+    pub fn follow(&self, listener: Arc<dyn FollowListener>) -> Result<(), XtxpError> {
+        self.follow_with(listener.as_ref(), &mut |a: &Address| {
+            sync::WsLink::connect(a).map(|l| Box::new(l) as Box<dyn sync::Link>)
+        })
+    }
 }
 
 impl Muppet {
+    /// [`Muppet::follow`] with the connection made by `connect`, for tests.
+    pub fn follow_with(
+        &self,
+        listener: &dyn FollowListener,
+        connect: &mut Connect,
+    ) -> Result<(), XtxpError> {
+        let Some((address, parsed)) = follow::first_remote(&self.session)? else {
+            return Ok(());
+        };
+        if self.session.lock().unwrap().meta.paused {
+            return Ok(());
+        }
+        let result = connect(&parsed).and_then(|mut link| {
+            follow::follow_over(
+                &self.session,
+                link.as_mut(),
+                &address,
+                fresh_client_id(),
+                listener,
+                &now_ms,
+            )
+        });
+        if let Err(e) = &result {
+            self.session.lock().unwrap().record_error(&address, &e.to_string())?;
+            listener.changed();
+        }
+        result
+    }
+
     /// [`Muppet::sync`] with the connection made by `connect`, for tests.
     pub fn sync_with(&self, force: bool, connect: &mut Connect) -> Result<SyncReport, XtxpError> {
         // The lock isn't held over the network, so the person can keep

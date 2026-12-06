@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -25,7 +26,9 @@ private const val TAG = "XtxpDrawing"
  * The document rendered as SVG, by the system WebView, which draws
  * everything a browser would (the logo's CSS variables included). Touch an
  * element to select it; drag it to move it, which the app commits as a
- * `translate` on its `transform` when the finger lifts.
+ * `translate` on its `transform` when the finger lifts. A selected element
+ * shows a box with a scale handle on each corner and a rotate handle above
+ * it; those commit the element's whole `transform`.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -34,17 +37,25 @@ fun Drawing(
     selected: String?,
     onSelect: (key: String) -> Unit,
     onMoved: (key: String, dx: Double, dy: Double) -> Unit,
+    onTransformed: (key: String, transform: String, done: Boolean) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val select by rememberUpdatedState(onSelect)
     val moved by rememberUpdatedState(onMoved)
+    val transformed by rememberUpdatedState(onTransformed)
     val error by rememberUpdatedState(onError)
     var ready by remember { mutableStateOf(false) }
     AndroidView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
+                // AndroidView's default is wrap_content, and a WebView laid
+                // out that way sizes its page to its content: a blank drawing.
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 isVerticalScrollBarEnabled = false
@@ -68,6 +79,11 @@ fun Drawing(
                         }
 
                         @JavascriptInterface
+                        fun transformed(key: String, transform: String, done: Boolean) {
+                            main.post { transformed(key, transform, done) }
+                        }
+
+                        @JavascriptInterface
                         fun error(message: String) {
                             main.post { error(message) }
                         }
@@ -83,7 +99,7 @@ fun Drawing(
                 // The first drawing goes into the page itself; later ones
                 // through show(), so a drag never reloads the page.
                 val page = context.assets.open("drawing.html").bufferedReader().use { it.readText() }
-                    .replace("<div id=\"c\"></div>", "<div id=\"c\">$svg</div>")
+                    .replace("<div id=\"d\"></div>", "<div id=\"d\">$svg</div>")
                 loadDataWithBaseURL("https://xtxp.invalid/", page, "text/html", "utf-8", null)
             }
         },

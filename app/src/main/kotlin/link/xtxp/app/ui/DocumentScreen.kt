@@ -37,7 +37,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import link.xtxp.app.DocumentViewModel
 import link.xtxp.core.SplitBar
@@ -56,6 +59,10 @@ fun DocumentScreen(vm: DocumentViewModel = viewModel()) {
     var view by rememberSaveable { mutableStateOf(View.DRAWING) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.followLive() }
+    }
     BackHandler(enabled = view != View.DRAWING) { view = View.DRAWING }
 
     val bar = SplitBar(
@@ -87,6 +94,7 @@ fun DocumentScreen(vm: DocumentViewModel = viewModel()) {
                         selected = selected,
                         onSelect = { vm.select(it) },
                         onMoved = { key, dx, dy -> vm.translate(key, dx, dy) },
+                        onTransformed = { key, t, done -> vm.setTransform(key, t, done) },
                         onError = { vm.say(it) },
                         modifier = Modifier.fillMaxSize(),
                     )
