@@ -109,3 +109,12 @@ remote `http://10.0.2.2:8787/xtxp-logo@main` from the emulator.
 - **Adding, deleting or reordering elements.** The muppet can reorder
   (a move is a delete plus a copy, decision 20), but the app doesn't offer it.
 - **One document**, `xtxp-logo`. Only `@main` exists on today's hosts.
+
+## Licence
+
+Copyright 2026 David Campey.
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE), or
+<https://www.apache.org/licenses/LICENSE-2.0>. Unless you explicitly state
+otherwise, any contribution you intentionally submit for inclusion is licensed
+under the same terms, as section 5 of the licence says.
